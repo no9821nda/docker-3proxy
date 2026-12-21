@@ -1,5 +1,10 @@
 name: Build and verify
 on:
+  workflow_call:
+    inputs:
+      refresh:
+        type: boolean
+        default: false
   push:
     branches: [main]
   pull_request:
@@ -15,14 +20,43 @@ jobs:
   test:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    outputs:
+      mode: ${{ steps.plan.outputs.mode }}
+      pins: ${{ steps.plan.outputs.pins }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - run: python3 -m unittest discover -s tests -p updates.py
+      - id: plan
+        env:
+          REFRESH: ${{ inputs.refresh }}
+          PUBLISH: ${{ inputs.publish }}
+        run: |
+          if [[ "$GITHUB_REF" == refs/heads/main && ( "$REFRESH" == true || "$PUBLISH" == true ) ]]; then
+            if [[ "$REFRESH" == true ]]; then python3 ci/update.py; fi
+            python3 ci/release.py | tee -a "$GITHUB_OUTPUT"
+          else
+            echo 'mode=test' >> "$GITHUB_OUTPUT"
+          fi
+          echo "pins=$(sha256sum Dockerfile upstream.lock | sha256sum | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+        shell: bash
       - run: docker compose config --quiet
-      - run: docker build --platform linux/amd64 -t proxy:test .
-      - run: python3 tests/runtime.py proxy:test
+      - if: steps.plan.outputs.mode == 'resume'
+        env:
+          DIGEST: ${{ steps.plan.outputs.digest }}
+          PINS: ${{ steps.plan.outputs.pins }}
+        run: |
+          ref="ghcr.io/no9821nda/3proxy@$DIGEST"
+          docker pull "$ref"
+          test "$(docker image inspect -f '{{index .Config.Labels "io.3proxy.pins"}}' "$ref")" = "$PINS"
+          docker tag "$ref" proxy:test
+      - if: steps.plan.outputs.mode == 'build' || steps.plan.outputs.mode == 'test'
+        run: docker build --platform linux/amd64 --label io.3proxy.pins=${{ steps.plan.outputs.pins }} -t proxy:test .
+      - if: steps.plan.outputs.mode != 'skip'
+        run: python3 tests/runtime.py proxy:test
       - name: Reject fixed high and critical vulnerabilities
+        if: steps.plan.outputs.mode != 'skip'
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
           image-ref: proxy:test
@@ -30,17 +64,42 @@ jobs:
           ignore-unfixed: true
           exit-code: '1'
           cache: false
-      - if: inputs.publish && github.ref == 'refs/heads/main'
+      - if: steps.plan.outputs.mode == 'build' || steps.plan.outputs.mode == 'resume'
         run: docker save proxy:test -o /tmp/proxy.tar
-      - if: inputs.publish && github.ref == 'refs/heads/main'
+      - if: steps.plan.outputs.mode == 'build' || steps.plan.outputs.mode == 'resume'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: tested-image
           path: /tmp/proxy.tar
           retention-days: 1
-  publish:
+  commit:
     needs: test
-    if: github.event_name == 'workflow_dispatch' && inputs.publish && github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' && (inputs.refresh || inputs.publish) && (needs.test.outputs.mode == 'build' || needs.test.outputs.mode == 'resume')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    outputs:
+      sha: ${{ steps.record.outputs.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - if: inputs.refresh
+        run: python3 ci/update.py
+      - id: record
+        env:
+          PINS: ${{ needs.test.outputs.pins }}
+        run: |
+          test "$(sha256sum Dockerfile upstream.lock | sha256sum | cut -d' ' -f1)" = "$PINS"
+          git add -- Dockerfile upstream.lock
+          if ! git diff --cached --quiet; then
+            git config user.name 'github-actions[bot]'
+            git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+            git commit -m 'Refresh verified 3proxy and Debian pins'
+            git push origin HEAD:main
+          fi
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+  publish:
+    needs: commit
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     concurrency: ghcr-release
@@ -50,6 +109,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
+          ref: ${{ needs.commit.outputs.sha }}
           persist-credentials: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
         with:
@@ -58,4 +118,5 @@ jobs:
       - run: docker load -i /tmp/proxy.tar
       - run: bash ci/publish.sh
         env:
+          RELEASE_SHA: ${{ needs.commit.outputs.sha }}
           GH_TOKEN: ${{ github.token }}

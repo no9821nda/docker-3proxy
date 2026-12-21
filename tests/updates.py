@@ -1,0 +1,46 @@
+"""Offline regression tests for pin changes and interrupted releases."""
+import os
+from pathlib import Path
+import runpy
+import tempfile
+import unittest
+from unittest.mock import patch
+import io
+import json
+
+from ci.release import decide
+
+
+class Updates(unittest.TestCase):
+    def test_release(self):
+        self.assertEqual(decide(None, 'old', 'old'), 'build')
+        self.assertEqual(decide('new', 'old', 'old'), 'resume')
+        self.assertEqual(decide('new', 'new', 'old'), 'resume')
+        self.assertEqual(decide('new', 'new', 'new'), 'skip')
+
+    def test_pins(self):
+        root = Path.cwd()
+        with tempfile.TemporaryDirectory() as work:
+            self.addCleanup(os.chdir, root)
+            os.chdir(work)
+            lock = Path('upstream.lock')
+            lock.write_text('VERSION=1.0.6\nREVISION=2\nSHA256=' + 'a'*64 + '\n')
+            Path('Dockerfile').write_text('ARG BASE=debian:trixie-slim@sha256:' + 'b'*64 + '\n')
+
+            def update(version, sha, base):
+                release = dict(tag_name=version, prerelease=False, draft=False,
+                               assets=[dict(name=f'3proxy-{version}.tar.gz', digest='sha256:' + sha*64)])
+                responses = [io.BytesIO(json.dumps(obj).encode()) for obj in
+                             (release, dict(digest='sha256:' + base*64))]
+                with patch('urllib.request.urlopen', side_effect=responses):
+                    runpy.run_path(str(root / 'ci/update.py'))
+
+            update('1.0.6', 'a', 'b')
+            self.assertIn('REVISION=2', lock.read_text())
+            update('1.0.6', 'a', 'c')
+            self.assertIn('REVISION=3', lock.read_text())
+            for version in ('1.0.5', '1.0.6', '1.0.7-rc1'):
+                with self.assertRaises(ValueError):
+                    update(version, 'd', 'c')
+            update('1.0.7', 'd', 'c')
+            self.assertIn('VERSION=1.0.7\nREVISION=1', lock.read_text())
