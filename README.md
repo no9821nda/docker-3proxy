@@ -4,7 +4,7 @@ A Linux AMD64 image built on Alpine 3.25 with musl and OpenSSL from [signed 3pro
 
 ## Run with Compose
 
-For a standalone deployment, download [docker-compose.yml](examples/docker-compose.yml) and place your `3proxy.cfg` beside it. Do not start Compose in `examples/` with the public placeholder password. The repository root uses the equivalent `compose.yaml`.
+Use [docker-compose.yml](examples/docker-compose.yml), [3proxy.cfg](examples/3proxy.cfg) and the [access directory](examples/access/) together. The root `compose.yaml` is equivalent. Keep live files outside `examples/`; the sample has no active accounts.
 
 **Before starting:** Linux host networking replaces the previous loopback-only port mapping. With no `internal` directive, `socks -p27005` listens on all IPv4 interfaces. Restrict inbound TCP 27005 and dynamic UDP relay ports to trusted client addresses or a VPN. SOCKS5 does not encrypt credentials. For local access only, use `socks -i127.0.0.1 -p27005`.
 
@@ -17,15 +17,27 @@ docker pull ghcr.io/no9821nda/3proxy:latest
 git clone https://github.com/no9821nda/docker-3proxy.git
 cd docker-3proxy
 umask 077
-sed "s/REPLACE_WITH_RANDOM_HEX/$(openssl rand -hex 24)/" examples/3proxy.cfg > 3proxy.cfg
-sudo chown 65532:65532 3proxy.cfg
+mkdir access && cp examples/3proxy.cfg . && cp examples/access/blocked.cfg access/
+password=$(openssl rand -hex 24) && printf 'users proxyuser:CL:%s\n' "$password" > access/users.cfg
+unset password
+sudo chown 65532:65532 3proxy.cfg access access/*.cfg
 docker compose up -d
 docker compose logs proxy
 ```
 
-The generated password is in the `users` line of `3proxy.cfg`. Protect this file. For rootless engines, grant read access to the mapped container UID instead. Never use the template unchanged.
+The password is in `access/users.cfg`. Restrict access to trusted administrators: both included files are executable 3proxy configuration. For rootless engines use the mapped UID. Keep the directory traversable and both files readable by the proxy (for example 0700 and 0600, owned by UID 65532). Never commit live credentials.
 
-For an existing configuration, mount it read-only at `/etc/3proxy.cfg`, omit `daemon`, and use `log` for stdout. Check that the host port is free. Missing, empty or unreadable files cause exit 78. Optional shared plugins are not bundled.
+## Manage accounts without restarting Docker
+
+- `access/users.cfg`: add one `users NAME:CL:PASSWORD` directive per account. Use unique random hex passwords. Remove the entire line to delete an account.
+- `access/blocked.cfg`: add `deny alice` on its own line to suspend `alice`. Comment it out as `# deny alice` to restore access. Do not remove the file. The deny rules precede the general allow rule.
+- 3proxy checks file size and modification time once per minute and reloads the configuration on change. Replace complete files atomically inside `access/`, preserving permissions and updating the modification time. The directory mount makes replacements visible. Check `docker compose logs proxy` and test a new connection. Invalid configuration can interrupt service. Do not rely on a reload to terminate existing sessions.
+
+### Migrate from a single configuration file
+
+Back up the old files securely. Keep your existing port, credentials and custom ACLs. Move the `users` directives into `access/users.cfg`, create `access/blocked.cfg` from the sample and copy the two `monitor` and two `include` directives from the example in the same order. Add the read-only `./access` directory mount shown in Compose. Recreate once with `docker compose up -d --force-recreate proxy` (disconnects active clients). Only the two access files are monitored; recreate after changing the separately mounted main configuration.
+
+For an existing configuration, mount it read-only at `/etc/3proxy.cfg`, omit `daemon`, and use `log` for stdout. Check that the host port is free. A missing, empty or unreadable main file causes exit 78. Optional shared plugins are not bundled.
 
 ## Build and test locally
 

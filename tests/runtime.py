@@ -43,11 +43,13 @@ def check_udp(password):
         assert client.recvfrom(1024) == (header + data, relay)
 
 
-def check(image, cfg, password):
+def check(image, cfg, password, access=None):
     if image:
         name = f"proxy-test-{secrets.token_hex(16)}"
         command = ["docker", "run", "--rm", "--name", name, "--read-only",
                    "--cap-drop=ALL", "--network=host", "-v", f"{cfg}:/etc/3proxy.cfg:ro", image]
+        if access:
+            command[-1:-1] = ["-v", f"{access}:/etc/3proxy.d:ro"]
     else:
         command = [os.environ["BINARY"], str(cfg)]
     with http.server.HTTPServer(("127.0.0.1", 0), Origin) as server:
@@ -85,5 +87,27 @@ with tempfile.TemporaryDirectory() as tmp:
     password = secrets.token_hex(16)
     cfg.write_text(f"log\nusers tester:CL:{password}\nauth strong\nallow tester * * * CONNECT,UDPASSOC\nsocks -i127.0.0.1 -p27005\n")
     cfg.chmod(0o644)
-    for _ in range(2):
-        check(image, cfg, password)
+    check(image, cfg, password)
+
+    # Exercise the split example against a loopback-only origin.
+    examples = pathlib.Path(__file__).resolve().parents[1] / "examples"
+    access = pathlib.Path(tmp) / "access"
+    access.mkdir(mode=0o755)
+    access.chmod(0o755)
+    users = access / "users.cfg"
+    blocked = access / "blocked.cfg"
+    users.write_text(f"users tester:CL:{password}\n")
+    blocked.write_text((examples / "access/blocked.cfg").read_text())
+    users.chmod(0o644)
+    blocked.chmod(0o644)
+    sample = (examples / "3proxy.cfg").read_text()
+    assert "socks -p27005" in sample
+    for filename in ("users.cfg", "blocked.cfg"):
+        assert f"monitor /etc/3proxy.d/{filename}" in sample.splitlines()
+        assert sample.index(f"include /etc/3proxy.d/{filename}") < sample.index("allow *")
+    sample = sample.replace("socks -p27005", "socks -i127.0.0.1 -p27005")
+    sample = sample.replace("127.0.0.0/8,", "")
+    if not image:
+        sample = sample.replace("/etc/3proxy.d", str(access))
+    cfg.write_text(sample)
+    check(image, cfg, password, access)
