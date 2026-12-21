@@ -1,8 +1,9 @@
 """Refresh release, Alpine and verifier pins without accepting a replaced release asset."""
 import json
+import os
 from pathlib import Path
 import re
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 
 def fetch(url):
@@ -12,7 +13,10 @@ def fetch(url):
 
 lock = Path('upstream.lock')
 current = dict(line.split('=', 1) for line in lock.read_text().splitlines())
-release = fetch('https://api.github.com/repos/3proxy/3proxy/releases/latest')
+request = Request('https://api.github.com/repos/3proxy/3proxy/releases/latest')
+if token := os.getenv('GH_TOKEN'):
+    request.add_unredirected_header('Authorization', 'Bearer ' + token)
+release = fetch(request)
 version = release['tag_name']
 if not re.fullmatch(r'\d+\.\d+\.\d+(?:\.\d+)?', version) or release['prerelease'] or release['draft']:
     raise ValueError('Expected a stable release')

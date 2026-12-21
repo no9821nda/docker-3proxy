@@ -35,8 +35,13 @@ class Updates(unittest.TestCase):
                              (release, dict(images=[dict(os='linux', architecture='arm64', digest='sha256:' + 'f'*64),
                                                    dict(os='linux', architecture='amd64', digest='sha256:' + base*64)]),
                               dict(digest='sha256:' + verifier*64))]
-                with patch('urllib.request.urlopen', side_effect=responses):
+                with patch.dict(os.environ, {'GH_TOKEN': 'test-only'}), \
+                        patch('urllib.request.urlopen', side_effect=responses) as requests:
                     runpy.run_path(str(root / 'ci/update.py'))
+                github, alpine, debian = [call.args[0] for call in requests.call_args_list]
+                self.assertEqual(github.get_header('Authorization'), 'Bearer test-only')
+                self.assertIsInstance(alpine, str)
+                self.assertIsInstance(debian, str)
 
             update('1.0.6', 'a', 'b')
             self.assertIn('REVISION=2', lock.read_text())
