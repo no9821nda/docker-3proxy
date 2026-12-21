@@ -4,7 +4,7 @@ A Linux AMD64 image built from [signed 3proxy releases](https://github.com/3prox
 
 ## Run with Compose
 
-For a standalone deployment, download [docker-compose.yml](docs/docker-compose.yml) and place your `3proxy.cfg` beside it. The repository root uses the equivalent `compose.yaml`.
+For a standalone deployment, download [docker-compose.yml](examples/docker-compose.yml) and place your `3proxy.cfg` beside it. Do not start Compose in `examples/` with the public placeholder password. The repository root uses the equivalent `compose.yaml`.
 
 **Before starting:** Linux host networking replaces the previous loopback-only port mapping. With no `internal` directive, `socks -p27005` listens on all IPv4 interfaces. Restrict inbound TCP 27005 and dynamic UDP relay ports to trusted client addresses or a VPN. SOCKS5 does not encrypt credentials. For local access only, use `socks -i127.0.0.1 -p27005`.
 
