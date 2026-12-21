@@ -4,7 +4,11 @@ A Linux AMD64 image built from [signed 3proxy releases](https://github.com/3prox
 
 ## Run with Compose
 
-Once the first public release is available, no registry login is needed:
+**Before starting:** Linux host networking replaces the previous loopback-only port mapping. With no `internal` directive, `socks -p27005` listens on all IPv4 interfaces. Restrict inbound TCP 27005 and dynamic UDP relay ports to trusted client addresses or a VPN. SOCKS5 does not encrypt credentials. For local access only, use `socks -i127.0.0.1 -p27005`.
+
+Authenticated clients can use TCP CONNECT and UDP ASSOCIATE on all destination ports except where the destination ACL blocks access. Review the blocked networks for your environment. UDP requires client support and a reachable relay address and port; forwarding UDP 27005 alone is insufficient.
+
+No registry login is required. Generate a unique password before starting:
 
 ```sh
 docker pull ghcr.io/no9821nda/3proxy:latest
@@ -17,9 +21,9 @@ docker compose up -d
 docker compose logs proxy
 ```
 
-The generated password is in the `users` line of `3proxy.cfg`. Protect this file. For rootless engines, grant read access to the mapped container UID instead. Never use the template unchanged. The example binds the host port to loopback, uses SOCKS5 authentication, and restricts TCP CONNECT to ports 80 and 443. Review destination ACLs for your network. SOCKS5 does not encrypt credentials; use a trusted tunnel for remote access.
+The generated password is in the `users` line of `3proxy.cfg`. Protect this file. For rootless engines, grant read access to the mapped container UID instead. Never use the template unchanged.
 
-For an existing configuration, mount it read-only at `/etc/3proxy.cfg`, omit `daemon`, and use `log` for stdout. Match the published port to the listener. Missing, empty or unreadable files cause exit 78. Optional shared plugins are not bundled.
+For an existing configuration, mount it read-only at `/etc/3proxy.cfg`, omit `daemon`, and use `log` for stdout. Check that the host port is free. Missing, empty or unreadable files cause exit 78. Optional shared plugins are not bundled.
 
 ## Build and test locally
 

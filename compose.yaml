@@ -6,8 +6,7 @@ services:
     read_only: true
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
-    ports:
-      - "127.0.0.1:27005:27005"
+    network_mode: host
     volumes:
       - type: bind
         source: ./3proxy.cfg
