@@ -1,0 +1,17 @@
+services:
+  proxy:
+    image: ghcr.io/no9821nda/3proxy:latest
+    platform: linux/amd64
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    ports:
+      - "127.0.0.1:27005:27005"
+    volumes:
+      - type: bind
+        source: ./3proxy.cfg
+        target: /etc/3proxy.cfg
+        read_only: true
+        bind:
+          create_host_path: false

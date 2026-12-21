@@ -1,0 +1,38 @@
+name: Check upstream releases
+on:
+  schedule:
+    - cron: '17 5 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+  pull-requests: write
+concurrency: upstream-refresh
+jobs:
+  refresh:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - id: pins
+        run: |
+          python3 ci/update.py
+          if ! git diff --quiet -- Dockerfile upstream.lock; then
+            echo 'changed=true' >> "$GITHUB_OUTPUT"
+          fi
+      - if: steps.pins.outputs.changed == 'true'
+        run: |
+          docker build --platform linux/amd64 -t proxy:test .
+          python3 tests/runtime.py proxy:test
+      - if: steps.pins.outputs.changed == 'true'
+        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        with:
+          branch: automation/refresh-pins
+          add-paths: |
+            Dockerfile
+            upstream.lock
+          title: Refresh 3proxy and Debian pins
+          commit-message: Refresh signed source and base image pins
+          body: Review upstream changes and the build results before merging. Publication is manual.

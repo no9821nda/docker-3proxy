@@ -1,0 +1,6 @@
+*
+!keys/release.asc
+!ci/source.sh
+!ci/verify.sh
+!upstream.lock
+!entrypoint.sh
