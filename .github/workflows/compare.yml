@@ -19,7 +19,12 @@ jobs:
           version: v0.77.0
       - if: always()
         run: |
-          for image in debian-ref alpine-true alpine-false minimal-true minimal-false; do
-            trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --format json --output scan.json "$image" || continue
+          docker pull alpine@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1
+          docker tag alpine@sha256:4982316723c1242097cdb63f1362899011d8f95168da8a619a774453b7d9e1c1 raw-alpine
+          for image in raw-alpine debian-ref alpine-true alpine-false minimal-true minimal-false; do
+            trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --format json --output scan.json "$image" || exit 1
             python3 -c 'import json,sys;d=json.load(open("scan.json"));print("SCAN",sys.argv[1],d["Metadata"].get("OS"),[(r["Target"],len(r.get("Vulnerabilities",[])),sum(bool(v.get("FixedVersion")) for v in r.get("Vulnerabilities",[]))) for r in d.get("Results",[])])' "$image"
+            if [ "$image" = raw-alpine ]; then
+              python3 -c 'import json;print("FIXES", [(v["PkgName"],v["VulnerabilityID"],v.get("FixedVersion")) for r in json.load(open("scan.json")).get("Results",[]) for v in r.get("Vulnerabilities",[])])'
+            fi
           done

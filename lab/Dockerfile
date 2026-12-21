@@ -8,7 +8,7 @@ COPY ci/source.sh ci/verify.sh ci/
 RUN mkdir archive src && sh ci/source.sh archive && tar xzf archive/*.tar.gz --strip-components=1 -C src
 
 FROM ${ALPINE} AS build
-RUN apk add --no-cache build-base linux-headers openssl-dev
+RUN apk upgrade --no-cache && apk add --no-cache build-base linux-headers openssl-dev
 WORKDIR /src
 COPY --from=verify /work/src/ ./
 COPY lab/start.c /start.c
@@ -24,6 +24,7 @@ RUN make -j2 -f Makefile.Linux OPENSSL_CHECK=$TLS WOLFSSL_CHECK=false && \
     cp -a /etc/ssl /minimal/etc/; fi
 
 FROM ${ALPINE} AS alpine
+RUN apk upgrade --no-cache
 COPY --from=build /out/ /
 COPY --chmod=755 entrypoint.sh /start
 USER 65532:65532
