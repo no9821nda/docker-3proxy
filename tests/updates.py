@@ -25,13 +25,16 @@ class Updates(unittest.TestCase):
             os.chdir(work)
             lock = Path('upstream.lock')
             lock.write_text('VERSION=1.0.6\nREVISION=2\nSHA256=' + 'a'*64 + '\n')
-            Path('Dockerfile').write_text('ARG BASE=debian:trixie-slim@sha256:' + 'b'*64 + '\n')
+            Path('Dockerfile').write_text('ARG VERIFY=debian:trixie-slim@sha256:' + 'e'*64 + '\n'
+                                          'ARG BASE=alpine:3.25@sha256:' + 'b'*64 + '\n')
 
-            def update(version, sha, base):
+            def update(version, sha, base, verifier='e'):
                 release = dict(tag_name=version, prerelease=False, draft=False,
                                assets=[dict(name=f'3proxy-{version}.tar.gz', digest='sha256:' + sha*64)])
                 responses = [io.BytesIO(json.dumps(obj).encode()) for obj in
-                             (release, dict(digest='sha256:' + base*64))]
+                             (release, dict(images=[dict(os='linux', architecture='arm64', digest='sha256:' + 'f'*64),
+                                                   dict(os='linux', architecture='amd64', digest='sha256:' + base*64)]),
+                              dict(digest='sha256:' + verifier*64))]
                 with patch('urllib.request.urlopen', side_effect=responses):
                     runpy.run_path(str(root / 'ci/update.py'))
 
@@ -39,6 +42,9 @@ class Updates(unittest.TestCase):
             self.assertIn('REVISION=2', lock.read_text())
             update('1.0.6', 'a', 'c')
             self.assertIn('REVISION=3', lock.read_text())
+            self.assertIn('alpine:3.25@sha256:' + 'c'*64, Path('Dockerfile').read_text())
+            update('1.0.6', 'a', 'c', 'f')
+            self.assertIn('REVISION=4', lock.read_text())
             for version in ('1.0.5', '1.0.6', '1.0.7-rc1'):
                 with self.assertRaises(ValueError):
                     update(version, 'd', 'c')

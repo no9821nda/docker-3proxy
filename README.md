@@ -1,6 +1,6 @@
 # 3proxy for Docker
 
-A Linux AMD64 image built from [signed 3proxy releases](https://github.com/3proxy/3proxy/releases). The unprivileged process reads `/etc/3proxy.cfg` and runs in the foreground. No default accounts or configuration are installed.
+A Linux AMD64 image built on Alpine 3.25 with musl and OpenSSL from [signed 3proxy releases](https://github.com/3proxy/3proxy/releases). The unprivileged process reads `/etc/3proxy.cfg` and runs in the foreground. No default accounts or configuration are installed.
 
 ## Run with Compose
 
@@ -38,7 +38,7 @@ The test uses Linux host networking, loopback TCP port 27005, curl, and an ephem
 
 ## Maintenance
 
-[Check upstream releases](https://github.com/no9821nda/docker-3proxy/actions/workflows/update.yml) runs daily at 05:17 UTC and can also be started manually on `main`. It compares the latest stable 3proxy release and Debian base digest with the pinned inputs and checks the public GHCR tags. Matching tags and unchanged inputs require no build or publication.
+[Check upstream releases](https://github.com/no9821nda/docker-3proxy/actions/workflows/update.yml) runs daily at 05:17 UTC and can also be started manually on `main`. It compares the stable 3proxy release, Alpine AMD64 base digest and Debian verification-stage digest with the pinned inputs and checks the public GHCR tags. Matching tags and unchanged inputs require no build or publication.
 
 For a new release or base digest, Actions builds from verified sources, runs the runtime tests and blocks fixed HIGH or CRITICAL findings. A separate job rechecks the tested pins and commits only `Dockerfile` and `upstream.lock` to `main`. The publisher checks the branch tip and uploads the tested image under a new revision. It verifies anonymous access and runtime behavior before updating the version and `latest` aliases. Interrupted promotions can resume by digest after checking the pins label, tests and scan. Existing revision tags are never overwritten.
 
