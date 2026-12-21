@@ -1,0 +1,7 @@
+*
+!lab/start.c
+!ci/source.sh
+!ci/verify.sh
+!upstream.lock
+!keys/release.asc
+!entrypoint.sh

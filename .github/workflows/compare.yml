@@ -1,0 +1,25 @@
+name: Compare AMD64 runtimes
+on:
+  push:
+    branches: [experiment/musl-comparison]
+permissions:
+  contents: read
+jobs:
+  compare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - run: bash lab/run.sh
+      - if: always()
+        uses: aquasecurity/setup-trivy@81e514348e19b6112ce2a7e3ecbafe19c1e1f567
+        with:
+          version: v0.77.0
+      - if: always()
+        run: |
+          for image in debian-ref alpine-true alpine-false minimal-true minimal-false; do
+            trivy image --image-src docker --scanners vuln --severity HIGH,CRITICAL --format json --output scan.json "$image" || continue
+            python3 -c 'import json,sys;d=json.load(open("scan.json"));print("SCAN",sys.argv[1],d["Metadata"].get("OS"),[(r["Target"],len(r.get("Vulnerabilities",[])),sum(bool(v.get("FixedVersion")) for v in r.get("Vulnerabilities",[]))) for r in d.get("Results",[])])' "$image"
+          done
